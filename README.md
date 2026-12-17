@@ -63,7 +63,20 @@ data/llm_cache/               cache of the cost estimator's LLM calls
 data/corpus/                  the source papers of the dataset
 ```
 
-The recorded data is not part of this repository.
+The recorded data is deposited separately, at
+https://figshare.com/s/3b0aa3bc9f6ee07479ae: the recorded service dataset, the
+ledger, the logs and metrics of the 2,000 analysed runs, and the cache of the cost
+estimator's LLM calls (about 0.5 GB compressed, 17 GB unpacked). From the root of
+this repository:
+
+```
+zstd -dc runs.tar.zst | tar -xf -
+zstd -dc dataset.tar.zst | tar -xf -
+zstd -dc llm_cache.tar.zst | tar -xf -      # only to re-run experiments
+```
+
+The source papers of the dataset (`data/corpus/`) are not included; see
+[Rebuilding the inputs](#rebuilding-the-inputs).
 
 ## Reproducing the paper's figures and tables
 
