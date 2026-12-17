@@ -500,10 +500,18 @@ class Orchestrator:
         # The estimators learn from the agent's own completed jobs, so they need
         # (request, tier, realised cost). Recorded here, when the job completes,
         # so their history never contains a job the agent has not finished.
+        # Realised depth of the finished job, for Regression-Depth; None, not 0.0, when
+        # the record did not measure it.
+        measured_rounds = [
+            r for r in (run_record.get("retrieval_rounds_per_prompt") or []) if r is not None
+        ]
         self.blockchain_handler.record_job_outcome(
             requirement_id=requirement_id,
             effort_tier=resolved_tier,
             realized_cost_usd=execution_cost,
+            realized_mean_rounds=(
+                sum(measured_rounds) / len(measured_rounds) if measured_rounds else None
+            ),
         )
 
         sampled_metadata = {

@@ -81,7 +81,7 @@ are read.
 
 ## Running the experiments
 
-The 48 conditions are listed in
+The 50 conditions are listed in
 [experiments/conditions/README.md](experiments/conditions/README.md). Each was run
 at the 40 seeds 1007–1046, with 30 auctions per run. All configs are generated
 from one table over `experiments/conditions/base.yaml`:

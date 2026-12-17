@@ -7,6 +7,10 @@ exactly. ``none`` (Adaptive) constructs no estimator.
 ``r_guarded``  Regression: a ridge regression of log cost on countable features
                of the request, fitted on the agent's own completed jobs; it
                returns 1.0 until it has enough observations.
+``r_naive``    Regression-Unguarded: the same regression without ridge or guard,
+               fitted on whatever history the agent has.
+``r_rounds``   Regression-Depth: countable features predict the retrieval depth,
+               which LLM-Estimate's cost model turns into dollars.
 ``decomposed`` LLM-Estimate: an LLM predicts the retrieval depth of each prompt,
                and a cost model fitted on the agent's own completed jobs turns
                the depths into dollars.
@@ -27,7 +31,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 logger = logging.getLogger(__name__)
 
 #: Config values that select an estimator.
-ESTIMATOR_MODES = ("none", "r_guarded", "decomposed", "oracle")
+ESTIMATOR_MODES = ("none", "r_guarded", "r_naive", "r_rounds", "decomposed", "oracle")
 
 
 @dataclass(frozen=True)
@@ -447,4 +451,175 @@ class DecomposedCostEstimator:
             return 1.0, {**diagnostics, "reason": "not_a_positive_number", "raw": multiplier}
         diagnostics["predicted_cost_usd"] = round(predicted_cost, 6)
 
+        return multiplier, diagnostics
+
+
+#: Completed jobs Regression-Depth needs before it fits features -> depth: three
+#: features plus an intercept cannot be identified from fewer.
+ROUNDS_REGRESSION_MIN_FIT = 5
+
+
+def _solve_normal_equations(
+    rows: Sequence[Sequence[float]], targets: Sequence[float]
+) -> Optional[List[float]]:
+    """Least squares by Gaussian elimination on the normal equations (systems of 4x4 at most).
+
+    None when the system is singular: collinear features, or fewer observations than
+    parameters.
+    """
+    if not rows:
+        return None
+    k = len(rows[0])
+    if len(rows) < k:
+        return None
+    ata = [[sum(r[i] * r[j] for r in rows) for j in range(k)] for i in range(k)]
+    atb = [sum(r[i] * t for r, t in zip(rows, targets)) for i in range(k)]
+    # A small ridge on the diagonal, scaled to the matrix. Early in a run a feature
+    # that has not varied yet (the same PDF count in the first five jobs) is collinear
+    # with the intercept, and the solve would otherwise be singular.
+    scale = sum(ata[i][i] for i in range(k)) / k
+    if scale > 0:
+        for i in range(k):
+            ata[i][i] += 1e-6 * scale
+    for i in range(k):
+        pivot_row = max(range(i, k), key=lambda r: abs(ata[r][i]))
+        if abs(ata[pivot_row][i]) < 1e-12:
+            return None
+        ata[i], ata[pivot_row] = ata[pivot_row], ata[i]
+        atb[i], atb[pivot_row] = atb[pivot_row], atb[i]
+        for r in range(i + 1, k):
+            factor = ata[r][i] / ata[i][i]
+            if factor == 0.0:
+                continue
+            for c in range(i, k):
+                ata[r][c] -= factor * ata[i][c]
+            atb[r] -= factor * atb[i]
+    out = [0.0] * k
+    for i in range(k - 1, -1, -1):
+        total = atb[i] - sum(ata[i][j] * out[j] for j in range(i + 1, k))
+        out[i] = total / ata[i][i]
+    return out
+
+
+@dataclass
+class RoundsRegressionCostEstimator(RegressionCostEstimator):
+    """Regression-Depth: countable features predict the retrieval depth, priced as LLM-Estimate prices it.
+
+    Stage 2 is LLM-Estimate's own cost model, ``cost = a * n_prompts + b * sum(rounds)``,
+    fitted with the same ``calibrate`` on the agent's own completed jobs. Stage 1 is a
+    linear regression of the realised mean rounds per prompt on the countable features
+    Regression uses, fitted on the jobs the agent has completed. The two estimators thus
+    differ only in where the depth comes from: reading the request, or counting.
+
+    The depth of the job being priced is never read. Needs a dataset that records
+    realised rounds; without them the estimator bids as Adaptive.
+    """
+
+    mode: str = "r_rounds"
+    #: (feature vector, realised mean rounds per prompt) of completed jobs.
+    rounds_history: List[Tuple[Tuple[float, ...], float]] = field(default_factory=list)
+    #: (requirement_id, tier) -> (n_prompts, predicted sum_rounds), awaiting a cost.
+    pending_rounds: Dict[Tuple[str, str], Tuple[int, float]] = field(default_factory=dict)
+    #: (n_prompts, predicted sum_rounds, realised cost), strictly causal.
+    calibration: List[Tuple[int, float, float]] = field(default_factory=list)
+
+    def _feature_row(self, requirement_id: str, names: Sequence[str]) -> Optional[Tuple[float, ...]]:
+        feats = self.features.get(str(requirement_id))
+        if not feats or any(n not in feats for n in names):
+            return None
+        return tuple(float(feats[n]) for n in names) + (1.0,)
+
+    def record_outcome(
+        self,
+        requirement_id: str,
+        effort_tier: str,
+        realized_cost_usd: float,
+        realized_mean_rounds: Optional[float] = None,
+    ) -> None:
+        """Record a completed job: its realised depth for stage 1, its cost for stage 2."""
+        from agents.provider.estimation.requirement import SURFACE_FEATURES
+
+        super().record_outcome(requirement_id, effort_tier, realized_cost_usd)
+
+        row = self._feature_row(requirement_id, tuple(SURFACE_FEATURES))
+        if row is not None and realized_mean_rounds is not None and realized_mean_rounds > 0:
+            self.rounds_history.append((row, float(realized_mean_rounds)))
+
+        predicted = self.pending_rounds.pop((str(requirement_id), str(effort_tier)), None)
+        if predicted is not None and realized_cost_usd > 0:
+            n_prompts, sum_rounds = predicted
+            self.calibration.append((n_prompts, sum_rounds, float(realized_cost_usd)))
+
+    def predict_mean_rounds(self, requirement_id: str) -> Optional[float]:
+        """Stage 1: countable features -> mean retrieval rounds per prompt."""
+        from agents.provider.estimation import prompt as estimation_prompt
+        from agents.provider.estimation.requirement import SURFACE_FEATURES
+
+        if len(self.rounds_history) < ROUNDS_REGRESSION_MIN_FIT:
+            return None
+        target_row = self._feature_row(requirement_id, tuple(SURFACE_FEATURES))
+        if target_row is None:
+            return None
+        beta = _solve_normal_equations(
+            [row for row, _ in self.rounds_history],
+            [value for _, value in self.rounds_history],
+        )
+        if beta is None:
+            return None
+        predicted = sum(b * x for b, x in zip(beta, target_row))
+        # Clamped to the protocol's range: a negative depth would make `calibrate`
+        # reject the whole fit.
+        low, high = estimation_prompt.ROUND_BOUNDS
+        return min(high, max(low, predicted))
+
+    async def multiplier_for(
+        self,
+        requirement_id: str,
+        tier: str,
+        tier_level_usd: float,
+        feature_names: Sequence[str] = (),
+        deadline_seconds: Optional[float] = None,
+    ) -> Tuple[float, Dict[str, object]]:
+        """Return ``(multiplier, diagnostics)``. Makes no LLM call."""
+        from agents.provider.estimation import prompt as estimation_prompt
+
+        diagnostics: Dict[str, object] = {"mode": self.mode}
+        if tier != DECOMPOSED_TIER:
+            return 1.0, {**diagnostics, "reason": "tier_not_supported"}
+
+        feats = self.features.get(str(requirement_id))
+        if not feats:
+            self._degrade("no_features")
+            return 1.0, {**diagnostics, "reason": "no_features"}
+
+        n_prompts = int(feats.get("prompt_count") or 0)
+        if n_prompts <= 0:
+            self._degrade("no_features")
+            return 1.0, {**diagnostics, "reason": "no_features"}
+
+        mean_rounds = self.predict_mean_rounds(requirement_id)
+        if mean_rounds is None:
+            self._degrade("cold_start_rounds")
+            return 1.0, {**diagnostics, "reason": "cold_start_rounds",
+                         "n_rounds_history": len(self.rounds_history)}
+
+        sum_rounds = mean_rounds * n_prompts
+        self.pending_rounds[(str(requirement_id), str(tier))] = (n_prompts, sum_rounds)
+        diagnostics["n_prompts"] = n_prompts
+        diagnostics["mean_rounds"] = round(mean_rounds, 3)
+        diagnostics["sum_rounds"] = round(sum_rounds, 2)
+        diagnostics["n_rounds_history"] = len(self.rounds_history)
+
+        fit = estimation_prompt.calibrate(self.calibration, two_param=True)
+        if fit is None:
+            self._degrade("cold_start")
+            return 1.0, {**diagnostics, "reason": "cold_start"}
+
+        predicted_cost = estimation_prompt.predict_cost(n_prompts, sum_rounds, fit)
+        multiplier = predicted_cost / tier_level_usd if tier_level_usd > 0 else 1.0
+        if (multiplier != multiplier or multiplier in (float("inf"), float("-inf"))
+                or multiplier <= 0.0):
+            self._degrade("not_a_positive_number")
+            return 1.0, {**diagnostics, "reason": "not_a_positive_number", "raw": multiplier}
+        diagnostics["predicted_cost_usd"] = round(predicted_cost, 6)
         return multiplier, diagnostics

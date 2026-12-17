@@ -200,6 +200,65 @@ def test_regression():
     assert same("regression_traces", traces)
 
 
+def regression_variant_traces(make, rids, records, cost_of, rounds_of, trials):
+    """Random sequences of bids and completed jobs for Regression-Unguarded and -Depth."""
+    traces = []
+    for trial in range(trials):
+        rng = random.Random(20_000 + trial)
+        est = make()
+        trace = []
+        for step in range(30):
+            rid = rng.choice(rids)
+            if rid not in est.features:
+                est.remember_features(rid, records[rid])
+            for tier in ("low", "medium", "high"):
+                level = rng.uniform(0.005, 0.2) if rng.random() > 0.02 else 0.0
+                out = est.multiplier_for(rid, tier, level, deadline_seconds=5.0)
+                m, diag = asyncio.run(out) if asyncio.iscoroutine(out) else out
+                trace.append(canon([m, diag]))
+            if rng.random() < 0.55:
+                tier, cost = rng.choice(["medium", "medium", "low"]), rng.choice(cost_of[rid])
+                if hasattr(est, "rounds_history"):
+                    est.record_outcome(rid, tier, cost, realized_mean_rounds=rng.choice(rounds_of[rid]))
+                else:
+                    est.record_outcome(rid, tier, cost)
+        state = [est.degraded, [o.__dict__ for o in est.outcomes]]
+        if hasattr(est, "rounds_history"):
+            state += [est.rounds_history, est.calibration, sorted(est.pending_rounds.items())]
+        trace.append(canon(state))
+        traces.append(trace)
+    return traces
+
+
+@lru_cache(maxsize=None)
+def rounds_of_requirements():
+    """Realised mean rounds per prompt of each recorded execution, None where unmeasured."""
+    out = {}
+    for line in (paths.DATASET_FINAL_DIR / "runs.jsonl").read_text().splitlines():
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        measured = [x for x in (r.get("retrieval_rounds_per_prompt") or []) if x is not None]
+        out.setdefault(r["requirement_id"], []).append(sum(measured) / len(measured) if measured else None)
+    return out
+
+
+@pytest.mark.data
+def test_regression_unguarded():
+    rids, records, cost_of = dataset()
+    traces = regression_variant_traces(lambda: ce.RegressionCostEstimator(mode="r_naive"),
+                                       rids, records, cost_of, rounds_of_requirements(), 500)
+    assert same("regression_unguarded_traces", traces)
+
+
+@pytest.mark.data
+def test_regression_depth():
+    rids, records, cost_of = dataset()
+    traces = regression_variant_traces(lambda: ce.RoundsRegressionCostEstimator(mode="r_rounds"),
+                                       rids, records, cost_of, rounds_of_requirements(), 500)
+    assert same("regression_depth_traces", traces)
+
+
 @pytest.mark.data
 def test_oracle():
     rids, _, _ = dataset()

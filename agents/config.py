@@ -60,6 +60,7 @@ class Config:
 
         # Where the provider's cost estimate comes from (see provider/cost_estimators.py):
         #   none (Adaptive's running average), r_guarded (Regression),
+        #   r_naive (Regression-Unguarded), r_rounds (Regression-Depth),
         #   decomposed (LLM-Estimate), oracle.
         self.cost_estimator = os.getenv("COST_ESTIMATOR", "none").strip().lower() or "none"
 

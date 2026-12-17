@@ -15,6 +15,8 @@
     "decomposed_traces": "0ebed5f1cf24198f95e34ef887c4e932b1fd2fed492ca4a9982f33ba91130ad0",
     "decomposed_calls": "315abba8b3e48a846f75ead67131a97fb1a2fa867b00f30c2cd44991561a5fae",
     "regression_traces": "e52d7aaa1807bd544b190a79b704a222099570531c700448fa5dcaca47b86ff3",
-    "oracle": "77150e455cdd2f74b81d691a84f6176f57f45d76c1e0224811e439415c43d6bd"
+    "oracle": "77150e455cdd2f74b81d691a84f6176f57f45d76c1e0224811e439415c43d6bd",
+    "regression_unguarded_traces": "fe8ff25a5b1fde3ea80ff2f900e8e93982ca9a30a1cc7b58e702815d162d4b85",
+    "regression_depth_traces": "18a15bd8d88c0bb41d0fec621e966550b012bebbe4da40d13636f579c0da44ca"
   }
 }

@@ -50,6 +50,8 @@ shared by every condition: experiments/conditions/base.yaml.
 | `A_gpt54mini_xd_vs_rguarded` | LLM-Estimate (`X_decomposed`) | Regression (`B_r_guarded`) | 0.2 | gpt-5.4-mini | on | 20 s |
 | `E_xd_vs_h_v3` | LLM-Estimate (`X_decomposed`) | Adaptive (`B_none`) | 0.2 | gpt-4o-mini | on | 20 s |
 | `E_xd_vs_r_v3` | LLM-Estimate (`X_decomposed`) | Regression (`R_guarded`) | 0.2 | gpt-4o-mini | on | 20 s |
+| `E_xd_vs_rnaive_v3` | LLM-Estimate (`X_decomposed`) | Regression-Unguarded (`R_naive`) | 0.2 | gpt-4o-mini | on | 20 s |
+| `E_xd_vs_rd_v3` | LLM-Estimate (`X_decomposed`) | Regression-Depth (`R_rounds`) | 0.2 | gpt-4o-mini | on | 20 s |
 | `B_gptoss20b_rw0_xd_vs_h` | LLM-Estimate (`X_decomposed`) | Adaptive (`B_none`) | 0 | gpt-oss-20b | on | 20 s |
 | `B_gptoss20b_rw35_xd_vs_h` | LLM-Estimate (`X_decomposed`) | Adaptive (`B_none`) | 0.35 | gpt-oss-20b | on | 20 s |
 | `B_gptoss20b_rw50_xd_vs_h` | LLM-Estimate (`X_decomposed`) | Adaptive (`B_none`) | 0.5 | gpt-oss-20b | on | 20 s |

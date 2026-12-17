@@ -251,6 +251,9 @@ class BlockchainHandler:
             self._cost_estimator = cost_estimators.OracleCostEstimator(
                 dataset_dir=str(getattr(self.config, "sampled_dataset_dir", "") or "") or None
             )
+        elif estimator_mode == "r_rounds":
+            # Regression-Depth makes no LLM call, so it takes none of the model arguments.
+            self._cost_estimator = cost_estimators.RoundsRegressionCostEstimator(mode=estimator_mode)
         else:
             self._cost_estimator = cost_estimators.RegressionCostEstimator(mode=estimator_mode)
         self._estimator_sampler: Optional[DatasetSampler] = None
@@ -1796,6 +1799,13 @@ What you do not yet know, and what you could try next to find out."""
         # Every estimator reports why it fell back to the heuristic, by reason.
         metrics["degraded"] = dict(getattr(estimator, "degraded", {}) or {})
         metrics["outcomes_len"] = len(getattr(estimator, "outcomes", []) or [])
+        if isinstance(estimator, cost_estimators.RoundsRegressionCostEstimator):
+            # Stage 1 (depth) and stage 2 (cost) fill at different rates; either can bind.
+            metrics.update({
+                "rounds_history_len": len(estimator.rounds_history),
+                "n_calibration": len(estimator.calibration),
+                "pending_rounds": len(estimator.pending_rounds),
+            })
         if isinstance(estimator, cost_estimators.DecomposedCostEstimator):
             metrics.update({
                 "model": estimator.model_key,
@@ -1830,6 +1840,7 @@ What you do not yet know, and what you could try next to find out."""
         requirement_id: str,
         effort_tier: str,
         realized_cost_usd: float,
+        realized_mean_rounds: Optional[float] = None,
     ) -> None:
         """Add a completed job to the estimator's history.
 
@@ -1844,7 +1855,14 @@ What you do not yet know, and what you could try next to find out."""
             )
         except Exception as e:
             logger.debug(f"Could not load features for completed job {requirement_id}: {e}")
-        self._cost_estimator.record_outcome(requirement_id, effort_tier, realized_cost_usd)
+        # Regression-Depth also learns the realised depth of the jobs it has finished.
+        if isinstance(self._cost_estimator, cost_estimators.RoundsRegressionCostEstimator):
+            self._cost_estimator.record_outcome(
+                requirement_id, effort_tier, realized_cost_usd,
+                realized_mean_rounds=realized_mean_rounds,
+            )
+        else:
+            self._cost_estimator.record_outcome(requirement_id, effort_tier, realized_cost_usd)
         logger.info(
             "📒 Recorded job outcome for the estimator: requirement=%s tier=%s cost=$%.6f (history n=%d)",
             requirement_id, effort_tier, realized_cost_usd, len(self._cost_estimator.outcomes),
