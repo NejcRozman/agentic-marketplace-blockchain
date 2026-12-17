@@ -37,7 +37,7 @@ class VisibleRequirement:
 
 
 def _pdf_stem(path: str) -> str:
-    """``Rozman_Emergence.pdf`` -> ``Rozman_Emergence``: the file name without its directory."""
+    """``Author_Title.pdf`` -> ``Author_Title``: the file name without its directory."""
     return Path(str(path)).stem
 
 
@@ -74,8 +74,8 @@ WIDE_PROMPT_THRESHOLD = 3
 
 
 def _stem_pattern(stem: str) -> re.Pattern:
-    # Boundaries that treat "_" as part of the name, so "Rozman_Emergence" does not
-    # match inside "Rozman_EmergenceExtra".
+    # Boundaries that treat "_" as part of the name, so "Author_Title" does not
+    # match inside "Author_TitleExtra".
     return re.compile(
         r"(?<![A-Za-z0-9_])" + re.escape(stem) + r"(?![A-Za-z0-9_])"
     )

@@ -27,8 +27,8 @@ LEDGER = paths.LEDGER
 N_AUCTIONS = 30
 
 #: Balance snapshots are written as local wall-clock strings; auction end times
-#: are Unix epoch. All runs were recorded on a machine in this zone.
-SNAPSHOT_TZ = ZoneInfo("Europe/Ljubljana")
+#: are Unix epoch. All runs were recorded on a machine in Central European Time.
+SNAPSHOT_TZ = ZoneInfo("Europe/Berlin")
 
 
 def t95(n: int) -> float:
