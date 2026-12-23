@@ -22,6 +22,7 @@ from analysis import (
     table_dataset,
     table_rq2_estimation_accuracy,
     table_rq2_oracle_abstention,
+    table_rq2_reputation_decomposition,
 )
 
 FIGURES = [
@@ -38,6 +39,7 @@ FIGURES = [
     fig_rq2_mechanism,
     table_rq2_oracle_abstention,
     table_rq2_estimation_accuracy,
+    table_rq2_reputation_decomposition,
     table_decision_cost,
     fig_bridge_pricer_vs_estimator,
     stats_outcomes,

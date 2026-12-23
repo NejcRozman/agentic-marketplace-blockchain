@@ -22,9 +22,10 @@ import re
 import statistics as st
 
 from agents.common import paths
-from analysis.data import (ADAPTIVE_BID_LINE, EXEC_COST_LINE, LEDGER, NOT_IN_FAMILY, decline_rate, final_net,
+from analysis.data import (ADAPTIVE_BID_LINE, EXEC_COST_LINE, LEDGER, NOT_IN_FAMILY, bid_sequences, decline_rate, final_net,
                            ok_runs, outcomes, paired_difference, provider_groups, run_metrics)
 from analysis.dataset import requirement_means
+from analysis.table_rq1_pricing_behaviour import percentile
 
 
 def per_seed(cell, group, field, summary=st.mean):
@@ -141,6 +142,17 @@ def main():
     line("w = 0.8: win share Adaptive", win(c, "B_s3"), ".1%")
     line("w = 0.8: mean price Adaptive", per_seed(c, "B_s3", "job_price"), ".3f")
     line("w = 0.8: mean price LLM-History", per_seed(c, "X_llm_R1c", "job_price"), ".3f")
+    # LLM-Base has no margin-band instruction, so it shows whether the band,
+    # rather than the LLM, keeps prices low at w = 0.8.
+    for cell, group, name in (("S91_disc_R0_rw80", "X_llm_R0", "LLM-Base"),
+                              ("S91_disc_R1c_rw80", "X_llm_R1c", "LLM-History"),
+                              ("S91_disc_R0_rw80", "B_s3", "Adaptive vs LLM-Base"),
+                              ("S91_disc_R1c_rw80", "B_s3", "Adaptive vs LLM-History")):
+        ms = sorted(b.margin for seq in bid_sequences(cell, group) for b in seq)
+        line(f"w = 0.8: {name}: median margin", percentile(ms, 0.5), ".2f")
+        line(f"w = 0.8: {name}: 90th percentile margin", percentile(ms, 0.9), ".2f")
+        line(f"w = 0.8: {name}: share of bids with margin > 0.50",
+             sum(m > 0.505 for m in ms) / len(ms), ".1%")
 
     print("6.4 Sources of the advantage (gpt-oss-20b)")
     for cell, opp, name in (("A_gptoss20b_xd_vs_h", "B_none", "Adaptive"),

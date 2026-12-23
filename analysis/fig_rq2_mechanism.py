@@ -40,7 +40,7 @@ CELLS_R = {0: "B_gptoss20b_rw0_xd_vs_rguarded", 20: "A_gptoss20b_xd_vs_rguarded"
 METRICS = [
     ("Auctions won (%)",       lambda o: o.win_share, 100),
     ("Cost per job (USD)",     lambda o: st.mean(o.job_cost) if o.job_cost else None, 1),
-    ("Quality (= reputation)", lambda o: st.mean(o.job_quality) if o.job_quality else None, 1),
+    ("Rating per job (0–100)", lambda o: st.mean(o.job_quality) if o.job_quality else None, 1),
     ("Price per job (USD)",    lambda o: st.mean(o.job_price) if o.job_price else None, 1),
     ("Margin per job (%)",     lambda o: st.median(o.job_margin) if o.job_margin else None, 100),
 ]

@@ -6,8 +6,8 @@ per-seed difference in final net balance over 40 seed-paired runs; whiskers are
 95% t intervals; a filled marker means the difference is significant
 (Holm-adjusted within the RQ2 family). All conditions: decline rule on.
 
-  a) reputation weight, 1 vs 1, gpt-oss-20b; dashed line: mixed-model fit vs
-     Adaptive (stats_rw_gradient), diamond: its zero crossing w*
+  a) reputation weight, 1 vs 1, gpt-oss-20b; dashed curve: mixed-model fit with
+     curvature term vs Adaptive (stats_rw_gradient), diamond: its zero crossing w*
   b) model, w = 0.2, 1 vs 1
   c) market composition, w = 0.2, gpt-oss-20b: one LLM-Estimate agent against
      one or three baseline agents (baseline arm = per-agent mean)
@@ -18,6 +18,7 @@ configured exactly as the rest of the sweep.
     python -m analysis.fig_rq2_conditions
 """
 import matplotlib.pyplot as plt
+import numpy as np
 
 from analysis import style
 from analysis.data import paired_difference, significant
@@ -81,24 +82,22 @@ W_ROWS = [0.0, 0.2, 0.35, 0.5, 0.65, 0.8]
 
 
 def fitted_gradient(ax):
-    """Overlay the mixed model (stats_rw_gradient) on panel a.
-
-    Draws the fitted Δ against Adaptive at each row and the crossing point w* where it
-    reaches zero.
-    """
-    res = grad.fit(grad.frame())
-    b0, b1 = res.params["Intercept"], res.params["w"]
+    """Overlay the curved mixed model (stats_rw_gradient) on panel a: fitted Δ
+    against Adaptive, and the crossing point w* where it reaches zero."""
+    res = grad.fit(grad.frame(), curved=True)
+    g0, g1, g3 = res.params["Intercept"], res.params["w"], res.params["I(w ** 2)"]
     ys = list(range(len(W_ROWS)))[::-1]
-    ax.plot([b0 + b1 * w for w in W_ROWS], ys, ls="--", lw=1.0, color=style.INK_2, zorder=1)
-    w_star = -b0 / b1
-    # Row position of w*, by linear interpolation between neighbouring rows.
-    for (wa, ya), (wb, yb) in zip(zip(W_ROWS, ys), zip(W_ROWS[1:], ys[1:])):
-        if wa <= w_star <= wb:
-            y_star = ya + (yb - ya) * (w_star - wa) / (wb - wa)
+    # Rows are evenly spaced but w is not: map w to row position piecewise-linearly.
+    to_row = lambda w: np.interp(w, W_ROWS, ys)
+    grid = np.linspace(W_ROWS[0], W_ROWS[-1], 200)
+    ax.plot(g0 + g1 * grid + g3 * grid ** 2, to_row(grid), ls="--", lw=1.0,
+            color=style.INK_2, zorder=1)
+    w_star = grad.crossings(res.params)[0]
+    y_star = float(to_row(w_star))
     ax.plot(0, y_star, marker="D", ms=style.MS - 0.5, color=style.INK_2, zorder=4)
     ax.annotate(f"$w^*$ = {w_star:.2f}", (0, y_star), xytext=(-7, 7), textcoords="offset points",
                 ha="right", va="bottom", fontsize=7, color=style.INK_2)
-    print(f"fitted line: Δ = {b0:+.4f} {b1:+.4f}·w (vs Adaptive); w* = {w_star:.3f}")
+    print(f"fitted curve: Δ = {g0:+.4f} {g1:+.4f}·w {g3:+.4f}·w² (vs Adaptive); w* = {w_star:.3f}")
 
 
 def main():

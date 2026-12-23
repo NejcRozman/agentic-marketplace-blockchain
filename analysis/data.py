@@ -111,10 +111,10 @@ def paired_difference(cell: str, a: str, b: str) -> Interval:
 # ---------------------------------------------------------------------------
 # Significance: two-sided paired t-test per condition, p-values Holm-adjusted
 # within each research question. A condition is one cell; its contrast is the X_
-# group against the other group. The self-play check and the two unreported
-# regression variants are in no family; cells with fewer than 40 runs are left out.
+# group against the other group. The self-play check is in no family; cells with
+# fewer than 40 runs are left out.
 # ---------------------------------------------------------------------------
-NOT_IN_FAMILY = {"S91_selfplay_adaptive", "E_xd_vs_rd_v3", "E_xd_vs_rnaive_v3"}
+NOT_IN_FAMILY = {"S91_selfplay_adaptive"}
 RUNS_PER_CELL = 40
 
 

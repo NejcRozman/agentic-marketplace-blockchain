@@ -7,10 +7,16 @@ of the reputation-weight sweep (gpt-oss-20b, 1 vs 1, decline rule on):
     Δ_{s,c} = β0 + β1·w_c + β2·[opponent = Regression] + u_s + ε_{s,c}
 
 with a random intercept u_s per seed (the same 40 seeds recur in every condition).
-w is on the 0–1 scale. The crossing point — the w at which the expected advantage is
-zero — is w* = −β0/β1 against Adaptive and −(β0 + β2)/β1 against Regression, with
-95% percentile intervals from a bootstrap that resamples seeds (all conditions of a
-seed move together, preserving the pairing).
+w is on the 0–1 scale, and β1 is the mean change of the advantage with w. The decline
+steepens with w, so the crossing point — the w at which the expected advantage is
+zero — is taken from the same model with a curvature term,
+
+    Δ_{s,c} = γ0 + γ1·w_c + γ3·w_c² + γ2·[opponent = Regression] + u_s + ε_{s,c},
+
+as the smallest root in [0, 1] of γ0 + γ1·w + γ3·w² (plus γ2 against Regression),
+with 95% percentile intervals from a bootstrap that resamples seeds (all conditions
+of a seed move together, preserving the pairing). The crossing of the linear model,
+−β0/β1, is printed for comparison.
 
     python -m analysis.stats_rw_gradient [--boot 2000]
 """
@@ -52,15 +58,29 @@ def frame() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def fit(df: pd.DataFrame):
+def fit(df: pd.DataFrame, curved: bool = False):
+    formula = "diff ~ w + I(w ** 2) + regression" if curved else "diff ~ w + regression"
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return smf.mixedlm("diff ~ w + regression", df, groups=df["seed"]).fit(reml=True)
+        return smf.mixedlm(formula, df, groups=df["seed"]).fit(reml=True)
+
+
+def linear_crossings(params) -> tuple:
+    b0, b1, b2 = params["Intercept"], params["w"], params["regression"]
+    return -b0 / b1, -(b0 + b2) / b1
+
+
+def _root(c0: float, c1: float, c2: float) -> float:
+    """Smallest root in [0, 1] of c0 + c1·w + c2·w², or NaN if there is none."""
+    roots = [r.real for r in np.roots([c2, c1, c0]) if abs(r.imag) < 1e-9 and 0 <= r.real <= 1]
+    return min(roots) if roots else float("nan")
 
 
 def crossings(params) -> tuple:
-    b0, b1, b2 = params["Intercept"], params["w"], params["regression"]
-    return -b0 / b1, -(b0 + b2) / b1
+    """w* against Adaptive and against Regression, from the curved model."""
+    g0, g1, g3, g2 = (params["Intercept"], params["w"], params["I(w ** 2)"],
+                      params["regression"])
+    return _root(g0, g1, g3), _root(g0 + g2, g1, g3)
 
 
 def main():
@@ -78,8 +98,19 @@ def main():
         print(f"  {label:<28} {res.params[name]:+.4f} [{ci.loc[name, 0]:+.4f}, {ci.loc[name, 1]:+.4f}]"
               f"  p = {res.pvalues[name]:.2g}")
     print(f"  {'β1 per 0.01 of w':<28} {res.params['w'] / 100:+.5f}")
+    print(f"  variance: seed {float(res.cov_re.iloc[0, 0]):.4f}, residual {res.scale:.4f}")
+    la, lr = linear_crossings(res.params)
+    print(f"  linear crossing w*: vs Adaptive {la:.3f}, vs Regression {lr:.3f}")
 
-    wa, wr = crossings(res.params)
+    cur = fit(df, curved=True)
+    cci = cur.conf_int()
+    print("\nwith curvature term:")
+    for name, label in (("Intercept", "γ0"), ("w", "γ1"), ("I(w ** 2)", "γ3 (curvature)"),
+                        ("regression", "γ2 (opponent = Regression)")):
+        print(f"  {label:<28} {cur.params[name]:+.4f} [{cci.loc[name, 0]:+.4f}, {cci.loc[name, 1]:+.4f}]"
+              f"  p = {cur.pvalues[name]:.2g}")
+
+    wa, wr = crossings(cur.params)
     rng = np.random.default_rng(args.seed)
     seeds = df["seed"].unique()
     by_seed = {s: g for s, g in df.groupby("seed")}
@@ -88,9 +119,9 @@ def main():
         pick = rng.choice(seeds, size=len(seeds), replace=True)
         # Relabel resampled seeds so duplicates are separate groups.
         bdf = pd.concat([by_seed[s].assign(seed=i) for i, s in enumerate(pick)], ignore_index=True)
-        boot.append(crossings(fit(bdf).params))
+        boot.append(crossings(fit(bdf, curved=True).params))
     boot = np.array(boot)
-    lo, hi = np.percentile(boot, [2.5, 97.5], axis=0)
+    lo, hi = np.nanpercentile(boot, [2.5, 97.5], axis=0)
     print(f"\n  crossing w* vs Adaptive    {wa:.3f} [{lo[0]:.3f}, {hi[0]:.3f}]")
     print(f"  crossing w* vs Regression  {wr:.3f} [{lo[1]:.3f}, {hi[1]:.3f}]")
     print(f"  ({args.boot} seed-bootstrap replicates)")

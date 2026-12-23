@@ -8,6 +8,12 @@ estimation rows pool cost, calls and tokens over the cells against Adaptive and
 Regression, with net and Δ from the cell against Adaptive. Δ = LLM strategy −
 Adaptive, 95% t interval; * = significant after Holm (data.holm_table).
 
+Price: billed cost per million tokens (input and output together). Break-even:
+the price per million tokens, at the same token use, at which the decision cost
+would equal the advantage over Adaptive before decision cost,
+(Δ + cost) / tokens, with cost and tokens from the cell against Adaptive; given
+only where Δ is significantly positive.
+
     python -m analysis.table_decision_cost
 """
 import json
@@ -46,18 +52,25 @@ def llm_cost(cells, group):
     return st.mean(cost), st.mean(calls), st.mean(tokens)
 
 
-def row(name, model, cost, calls, tokens, cell, group, opp):
+def row(name, model, cost, calls, tokens, cell, group, opp, own=None):
+    """own: (cost, calls, tokens) in `cell` alone, for the break-even price."""
     net = st.mean(final_net(cell, group))
     d = paired_difference(cell, group, opp)
-    return [name, model, f"{cost:.4f}", f"{calls:.0f}", f"{tokens / 1000:.0f}k", f"{net:+.3f}",
-            f"{net + cost:+.3f}", f"{d.mean:+.3f}{'*' if significant(cell) else ''}"]
+    c_cell, _, t_cell = own or (cost, calls, tokens)
+    sig = significant(cell)
+    even = f"{1e6 * (d.mean + c_cell) / t_cell:.1f}" if sig and d.mean > 0 else "--"
+    return [name, model, f"{cost:.4f}", f"{calls:.0f}", f"{tokens / 1000:.0f}k",
+            f"{1e6 * cost / tokens:.2f}", even, f"{net:+.3f}",
+            f"{net + cost:+.3f}", f"{d.mean:+.3f}{'*' if sig else ''}"]
 
 
 def main():
     sections = [("Price-setting", [row(n, m, *llm_cost([c], g), c, g, "B_s3") for n, m, c, g in PRICING]),
-                ("Cost estimation", [row("LLM-Estimate", m, *llm_cost([ch, cr], XD), ch, XD, gh)
+                ("Cost estimation", [row("LLM-Estimate", m, *llm_cost([ch, cr], XD), ch, XD, gh,
+                                         own=llm_cost([ch], XD))
                                      for m, ch, gh, cr in ESTIMATION])]
-    head = ["Strategy", "Model", "Cost/run", "Calls/run", "Tokens/run", "Net", "Before cost", "Δ vs Adaptive"]
+    head = ["Strategy", "Model", "Cost/run", "Calls/run", "Tokens/run", "Price/M tok",
+            "Break-even/M tok", "Net", "Before cost", "Δ vs Adaptive"]
     print("| " + " | ".join(head) + " |")
     for title, rows in sections:
         print(f"| *{title}* |")
@@ -65,9 +78,9 @@ def main():
             print("| " + " | ".join(r) + " |")
     print("\n* significant (Holm). USD per run of 30 auctions.\n\nLaTeX rows:")
     for title, rows in sections:
-        print(f"\\multicolumn{{8}}{{@{{}}l}}{{\\emph{{{title}}}}} \\\\")
+        print(f"\\multicolumn{{9}}{{@{{}}l}}{{\\emph{{{title}}}}} \\\\")
         for r in rows:
-            r = [c.replace("*", "$^{*}$") for c in r]
+            r = [c.replace("*", "$^{*}$") for i, c in enumerate(r) if i != 3]
             print(" & ".join(r) + " \\\\")
 
 
