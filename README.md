@@ -91,6 +91,23 @@ LaTeX. Each script can be run on its own, e.g.
 `python -m analysis.fig_rq2_conditions`. Only runs recorded as `ok` in the ledger
 are read.
 
+## Transaction costs
+
+The gas used by each marketplace transaction is measured on the offline chain
+snapshot, without external RPC or LLM calls (run `forge build` in `contracts/`
+first):
+
+```
+python -m experiments.measure_gas                    # each transaction, two eligible providers
+python -m experiments.measure_gas_scaling providers  # 1 to 64 eligible providers
+python -m experiments.measure_gas_scaling one        # 0 to 1,000 ratings from one client
+python -m experiments.measure_gas_scaling many       # 0 to 1,000 ratings, each from a different client
+```
+
+The scaling measurements are committed in `analysis/gas_scaling/` and plotted by
+`python -m analysis.fig_gas_scaling`. Repeated measurements differ by a few gas
+units, since the random nonces change the calldata.
+
 ## Running the experiments
 
 The 50 conditions are listed in

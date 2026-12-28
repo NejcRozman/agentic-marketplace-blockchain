@@ -6,6 +6,7 @@
 from analysis import (
     fig_bridge_pricer_vs_estimator,
     fig_dataset_cost_quality,
+    fig_gas_scaling,
     fig_rq1_band_vs_adaptive,
     fig_rq1_ladder_trajectories,
     fig_rq1_llm_conditions,
@@ -28,6 +29,7 @@ from analysis import (
 FIGURES = [
     table_dataset,
     fig_dataset_cost_quality,
+    fig_gas_scaling,
     fig_rq1_ladder_trajectories,
     fig_rq1_band_vs_adaptive,
     fig_rq1_llm_variant_trajectories,
